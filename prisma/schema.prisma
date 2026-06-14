@@ -1,0 +1,197 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id           String            @id @default(uuid())
+  email        String            @unique
+  name         String            @unique
+  passwordHash String
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  memberships  GroupMembership[]
+  paidExpenses Expense[]         @relation("PaidExpenses")
+  allocations  ExpenseAllocation[]
+  paidPayments Payment[]         @relation("PaidPayments")
+  receivedPayments Payment[]      @relation("ReceivedPayments")
+  resolvedAnomalies Anomaly[]    @relation("ResolvedAnomalies")
+  requestedApprovals Approval[]   @relation("RequestedApprovals")
+  actedApprovals    Approval[]   @relation("ActedApprovals")
+  auditLogs    AuditLog[]
+}
+
+model Group {
+  id            String            @id @default(uuid())
+  name          String
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  memberships   GroupMembership[]
+  expenses      Expense[]
+  payments      Payment[]
+  importBatches ImportBatch[]
+}
+
+model GroupMembership {
+  id        String    @id @default(uuid())
+  groupId   String
+  userId    String
+  joinedAt  DateTime  @default(now())
+  leftAt    DateTime?
+  isGuest   Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+}
+
+model Expense {
+  id          String              @id @default(uuid())
+  groupId     String
+  description String
+  amount      Float
+  currency    String
+  paidById    String
+  date        DateTime
+  splitType   String
+  notes       String?
+  isDeleted   Boolean             @default(false)
+  deletedAt   DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  group       Group               @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  paidBy      User                @relation("PaidExpenses", fields: [paidById], references: [id], onDelete: Cascade)
+  allocations ExpenseAllocation[]
+}
+
+model ExpenseAllocation {
+  id           String   @id @default(uuid())
+  expenseId    String
+  userId       String
+  shareAmount  Float
+  shareDetails Float
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([expenseId, userId])
+}
+
+model Payment {
+  id          String    @id @default(uuid())
+  groupId     String
+  payerId     String
+  receiverId  String
+  amount      Float
+  currency    String
+  date        DateTime
+  notes       String?
+  isDeleted   Boolean   @default(false)
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  group    Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  payer    User  @relation("PaidPayments", fields: [payerId], references: [id], onDelete: Cascade)
+  receiver User  @relation("ReceivedPayments", fields: [receiverId], references: [id], onDelete: Cascade)
+}
+
+model ImportBatch {
+  id           String      @id @default(uuid())
+  groupId      String
+  fileName     String
+  status       String
+  importedById String
+  reportJson   String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  group Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  rows  ImportRow[]
+}
+
+model ImportRow {
+  id                 String      @id @default(uuid())
+  batchId            String
+  rowNumber          Int
+  rawData            String
+  status             String
+  processedExpenseId String?
+  processedPaymentId String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  batch     ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  anomalies Anomaly[]
+}
+
+model Anomaly {
+  id               String    @id @default(uuid())
+  rowId            String
+  type             String
+  severity         String
+  detectedIssue    String
+  status           String
+  chosenAction     String?
+  fixDetails       String?
+  resolvedById     String?
+  resolvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  row        ImportRow @relation(fields: [rowId], references: [id], onDelete: Cascade)
+  resolvedBy User?     @relation("ResolvedAnomalies", fields: [resolvedById], references: [id], onDelete: SetNull)
+}
+
+model Approval {
+  id             String    @id @default(uuid())
+  entityType     String
+  entityId       String
+  action         String
+  status         String
+  requestedById  String
+  requestedAt    DateTime  @default(now())
+  actedById      String?
+  actedAt        DateTime?
+  notes          String?
+  detailsJson    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  requestedBy User  @relation("RequestedApprovals", fields: [requestedById], references: [id], onDelete: Cascade)
+  actedBy     User? @relation("ActedApprovals", fields: [actedById], references: [id], onDelete: SetNull)
+}
+
+model ExchangeRate {
+  id           String   @id @default(uuid())
+  fromCurrency String
+  toCurrency   String
+  rate         Float
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([fromCurrency, toCurrency])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String
+  oldValue   String?
+  newValue   String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
